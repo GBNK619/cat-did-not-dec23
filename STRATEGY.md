@@ -1,9 +1,17 @@
-# Strategy
+# Strategy — Paws Up, Halo On, Mug Down
 
-Fresh composition, distinct from any earlier cat-and-mug entry: a grey tabby (not orange/cream) sitting upright center-left on a wooden table against a mint kitchen wall, both front paws raised in surrender with pink toe beans facing the viewer, a gold halo floating over its head, and huge green eyes gazing up and away from the crime scene.
+Wordless comedy through contradiction: every signal of innocence (gold halo,
+both paws raised in surrender, huge green eyes gazing away, blush, sparkles)
+collides with every signal of guilt (tipped red mug, glossy coffee puddle,
+wet paw-print trail, coffee stain on one foot, nervous sweat drops, tremble
+arcs beside the paws).
 
-The comedy is in the contradiction: halo, surrender paws, blush, and nervous sweat drops claim total innocence, while the evidence says otherwise — a tipped red mug with a paw badge, a glossy coffee puddle with splash droplets, wet paw prints walking away from the spill, and coffee on one front foot. Supporting props (wall clock, framed fish picture, potted plant) set the kitchen scene without any text.
+Composition: the big grey tabby sits center-left as the clear subject; the
+mug and puddle anchor the right; the paw-print trail leads the eye from the
+spill back to the suspect. Kitchen props (fish picture, wall clock, potted
+plant) set the domestic scene without any text.
 
-Everything is deterministic pixel painting in pure TypeScript: ellipse/line/polygon/ring helpers over an RGB buffer, encoded as a 1024x1024 PNG with a hand-rolled CRC32 + zlib encoder. No assets, no randomness, well under the 1 MiB cap.
-
-Validated locally before submission.
+Technique: deterministic pixel painting in pure TypeScript — flat shapes
+(ellipses, arcs, polygons, thick strokes) layered back to front, encoded as
+a 1024x1024 PNG with a hand-written CRC32/zlib encoder. No assets, no
+randomness, identical output on every run, far under the 1 MiB cap.

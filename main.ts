@@ -1,7 +1,6 @@
-// The Cat Clearly Did Not Knock Over That Mug
-// Deterministic 1024x1024 PNG, painted pixel-by-pixel. No assets, no randomness.
-// A grey tabby with a halo and both paws up, beside a tipped red mug.
-// The paw prints in the coffee are, legally speaking, circumstantial.
+// Paws Up, Halo On, Mug Down
+// A deterministic 1024x1024 PNG painted pixel by pixel in pure TypeScript.
+// The cat has never seen that mug. The halo proves it. The paw prints do not.
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -9,327 +8,337 @@ import zlib from 'node:zlib';
 const W = 1024;
 const H = 1024;
 type Col = [number, number, number];
-const buf = new Uint8Array(W * H * 3);
+const img = new Uint8Array(W * H * 3);
 
-function px(x: number, y: number, c: Col, a = 1): void {
-  x = Math.round(x); y = Math.round(y);
-  if (x < 0 || y < 0 || x >= W || y >= H) return;
-  const i = (y * W + x) * 3;
-  buf[i] = Math.round(buf[i] * (1 - a) + c[0] * a);
-  buf[i + 1] = Math.round(buf[i + 1] * (1 - a) + c[1] * a);
-  buf[i + 2] = Math.round(buf[i + 2] * (1 - a) + c[2] * a);
+function put(x: number, y: number, c: Col, a = 1): void {
+  const xi = Math.round(x);
+  const yi = Math.round(y);
+  if (xi < 0 || yi < 0 || xi >= W || yi >= H) return;
+  const i = (yi * W + xi) * 3;
+  img[i] = Math.round(img[i] * (1 - a) + c[0] * a);
+  img[i + 1] = Math.round(img[i + 1] * (1 - a) + c[1] * a);
+  img[i + 2] = Math.round(img[i + 2] * (1 - a) + c[2] * a);
 }
-function rect(x0: number, y0: number, x1: number, y1: number, c: Col, a = 1): void {
-  for (let y = Math.floor(y0); y < y1; y++) for (let x = Math.floor(x0); x < x1; x++) px(x, y, c, a);
+function box(x0: number, y0: number, x1: number, y1: number, c: Col, a = 1): void {
+  for (let y = Math.floor(y0); y < y1; y++)
+    for (let x = Math.floor(x0); x < x1; x++) put(x, y, c, a);
 }
-function ellipse(cx: number, cy: number, rx: number, ry: number, c: Col, a = 1): void {
+function ell(cx: number, cy: number, rx: number, ry: number, c: Col, a = 1): void {
   for (let y = Math.floor(cy - ry); y <= cy + ry; y++)
     for (let x = Math.floor(cx - rx); x <= cx + rx; x++) {
-      const dx = (x - cx) / rx, dy = (y - cy) / ry;
-      if (dx * dx + dy * dy <= 1) px(x, y, c, a);
+      const dx = (x - cx) / rx;
+      const dy = (y - cy) / ry;
+      if (dx * dx + dy * dy <= 1) put(x, y, c, a);
     }
 }
-function disc(cx: number, cy: number, r: number, c: Col, a = 1): void { ellipse(cx, cy, r, r, c, a); }
+function disc(cx: number, cy: number, r: number, c: Col, a = 1): void {
+  ell(cx, cy, r, r, c, a);
+}
 function ring(cx: number, cy: number, rx: number, ry: number, w: number, c: Col, a = 1): void {
   for (let y = Math.floor(cy - ry - w); y <= cy + ry + w; y++)
     for (let x = Math.floor(cx - rx - w); x <= cx + rx + w; x++) {
       const d = Math.hypot((x - cx) / rx, (y - cy) / ry);
-      if (Math.abs(d - 1) * Math.min(rx, ry) <= w / 2) px(x, y, c, a);
+      if (Math.abs(d - 1) * Math.min(rx, ry) <= w / 2) put(x, y, c, a);
     }
 }
-function line(x0: number, y0: number, x1: number, y1: number, w: number, c: Col, a = 1): void {
-  const minX = Math.floor(Math.min(x0, x1) - w), maxX = Math.ceil(Math.max(x0, x1) + w);
-  const minY = Math.floor(Math.min(y0, y1) - w), maxY = Math.ceil(Math.max(y0, y1) + w);
-  const dx = x1 - x0, dy = y1 - y0, len2 = dx * dx + dy * dy || 1;
-  for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) {
-    let t = ((x - x0) * dx + (y - y0) * dy) / len2;
-    t = Math.max(0, Math.min(1, t));
-    const ex = x0 + t * dx - x, ey = y0 + t * dy - y;
-    if (ex * ex + ey * ey <= (w / 2) * (w / 2)) px(x, y, c, a);
-  }
+function arc(cx: number, cy: number, rx: number, ry: number, w: number,
+             a0: number, a1: number, c: Col, a = 1): void {
+  for (let y = Math.floor(cy - ry - w); y <= cy + ry + w; y++)
+    for (let x = Math.floor(cx - rx - w); x <= cx + rx + w; x++) {
+      const d = Math.hypot((x - cx) / rx, (y - cy) / ry);
+      if (Math.abs(d - 1) * Math.min(rx, ry) > w / 2) continue;
+      let t = Math.atan2((y - cy) / ry, (x - cx) / rx);
+      if (t < 0) t += Math.PI * 2;
+      if (t >= a0 && t <= a1) put(x, y, c, a);
+    }
+}
+function stroke(x0: number, y0: number, x1: number, y1: number, w: number, c: Col, a = 1): void {
+  const steps = Math.max(2, Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 2));
+  for (let s = 0; s <= steps; s++)
+    disc(x0 + ((x1 - x0) * s) / steps, y0 + ((y1 - y0) * s) / steps, w / 2, c, a);
 }
 function poly(pts: [number, number][], c: Col, a = 1): void {
-  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
-  for (let y = Math.floor(Math.min(...ys)); y <= Math.max(...ys); y++)
-    for (let x = Math.floor(Math.min(...xs)); x <= Math.max(...xs); x++) {
-      let inside = false;
-      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-        const [xi, yi] = pts[i], [xj, yj] = pts[j];
-        if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-      }
-      if (inside) px(x, y, c, a);
+  const ys = pts.map((p) => p[1]);
+  for (let y = Math.floor(Math.min(...ys)); y <= Math.max(...ys); y++) {
+    const hits: number[] = [];
+    for (let i = 0; i < pts.length; i++) {
+      const [xa, ya] = pts[i];
+      const [xb, yb] = pts[(i + 1) % pts.length];
+      if ((ya <= y && yb > y) || (yb <= y && ya > y))
+        hits.push(xa + ((y - ya) / (yb - ya)) * (xb - xa));
     }
-}
-function rrect(x0: number, y0: number, x1: number, y1: number, r: number, c: Col, a = 1): void {
-  for (let y = Math.floor(y0); y < y1; y++) for (let x = Math.floor(x0); x < x1; x++) {
-    const qx = Math.max(x0 + r - x, x - (x1 - r), 0);
-    const qy = Math.max(y0 + r - y, y - (y1 - r), 0);
-    if (qx * qx + qy * qy <= r * r) px(x, y, c, a);
+    hits.sort((p, q) => p - q);
+    for (let i = 0; i + 1 < hits.length; i += 2)
+      for (let x = Math.ceil(hits[i]); x <= hits[i + 1]; x++) put(x, y, c, a);
   }
 }
-const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
-const mix = (a: Col, b: Col, t: number): Col =>
-  [Math.round(lerp(a[0], b[0], t)), Math.round(lerp(a[1], b[1], t)), Math.round(lerp(a[2], b[2], t))];
+function sparkle(x: number, y: number, r: number, c: Col): void {
+  poly([[x, y - r], [x + r * 0.26, y - r * 0.26], [x + r, y], [x + r * 0.26, y + r * 0.26],
+        [x, y + r], [x - r * 0.26, y + r * 0.26], [x - r, y], [x - r * 0.26, y - r * 0.26]], c, 0.95);
+}
+function pawPrint(x: number, y: number, s: number, c: Col, a: number): void {
+  ell(x, y, 16 * s, 12 * s, c, a);
+  for (const [dx, dy] of [[-20, -12], [-7, -18], [7, -18], [20, -12]] as const)
+    ell(x + dx * s, y + dy * s, 6 * s, 8 * s, c, a);
+}
 
-// Palette: grey tabby + cream against a mint kitchen wall, red mug as the victim.
-const INK: Col = [52, 48, 56];
+// Palette
+const WALL_TOP: Col = [186, 226, 205];
+const WALL_LOW: Col = [246, 238, 214];
+const WOOD: Col = [176, 118, 72];
+const WOOD_D: Col = [140, 88, 50];
 const GREY: Col = [148, 156, 168];
 const GREY_D: Col = [104, 112, 128];
-const GREY_L: Col = [196, 202, 212];
-const CREAM: Col = [250, 244, 232];
-const PINK: Col = [244, 150, 160];
-const RED: Col = [214, 60, 56];
-const RED_D: Col = [164, 38, 38];
-const RED_L: Col = [244, 116, 104];
-const COFFEE: Col = [102, 58, 30];
-const COFFEE_D: Col = [70, 38, 20];
-const COFFEE_L: Col = [160, 104, 56];
-const GOLD: Col = [252, 206, 84];
+const CREAM: Col = [252, 244, 224];
+const PINK: Col = [244, 150, 164];
+const RED: Col = [206, 52, 52];
+const RED_D: Col = [160, 34, 38];
+const COFFEE: Col = [92, 52, 28];
+const COFFEE_L: Col = [140, 88, 48];
+const GOLD: Col = [250, 196, 64];
+const GREEN: Col = [64, 170, 96];
 const WHITE: Col = [255, 255, 255];
+const INK: Col = [44, 40, 48];
 
-// ---- Mint kitchen wall ----
-for (let y = 0; y < 700; y++) rect(0, y, W, y + 1, mix([216, 240, 228], [168, 216, 196], y / 700));
-for (let x = 128; x < W; x += 128) rect(x, 0, x + 4, 700, [150, 200, 180], 0.45);
-poly([[0, 0], [430, 0], [180, 700], [0, 700]], [255, 255, 240], 0.22);
-
-// Framed fish picture, upper right (no lettering anywhere).
-rrect(742, 56, 966, 262, 14, [120, 84, 52]);
-rrect(758, 72, 950, 246, 10, [240, 248, 244]);
-ellipse(838, 160, 66, 36, [96, 168, 196]);
-poly([[896, 160], [934, 122], [934, 198]], [96, 168, 196]);
-disc(812, 150, 8, WHITE);
-disc(812, 150, 4, INK);
-for (const [x, y] of [[786, 104], [820, 92], [884, 100]] as const) ring(x, y, 10, 10, 4, [140, 200, 216], 0.9);
-
-// Wall clock upper left, hands at the exact moment of the incident.
-disc(128, 140, 74, [120, 84, 52]);
-disc(128, 140, 64, CREAM);
-for (let i = 0; i < 12; i++) {
-  const a = (i / 12) * Math.PI * 2;
-  disc(128 + Math.cos(a) * 50, 140 + Math.sin(a) * 50, 4, INK, 0.75);
+// ---- Kitchen wall: mint fading to cream ----
+for (let y = 0; y < 690; y++) {
+  const t = y / 690;
+  const c: Col = [
+    Math.round(WALL_TOP[0] + (WALL_LOW[0] - WALL_TOP[0]) * t),
+    Math.round(WALL_TOP[1] + (WALL_LOW[1] - WALL_TOP[1]) * t),
+    Math.round(WALL_TOP[2] + (WALL_LOW[2] - WALL_TOP[2]) * t),
+  ];
+  box(0, y, W, y + 1, c);
 }
-line(128, 140, 128, 96, 8, INK);
-line(128, 140, 162, 158, 8, INK);
-disc(128, 140, 8, RED);
+// Faint wall tiles
+for (let x = 0; x <= W; x += 128) box(x, 0, x + 3, 690, WHITE, 0.16);
+for (let y = 0; y <= 690; y += 128) box(0, y, W, y + 3, WHITE, 0.16);
 
-// Potted plant on a small shelf, far right — another survivor.
-rect(846, 470, 1004, 488, [140, 96, 58]);
-poly([[892, 470], [958, 470], [946, 408], [904, 408]], [196, 106, 66]);
-rect(898, 396, 952, 414, [170, 84, 50]);
-for (const [x, y, r] of [[892, 372, 34], [928, 340, 40], [962, 374, 32], [925, 384, 36]] as const)
-  disc(x, y, r, [74, 156, 96]);
-for (const [x, y, r] of [[906, 356, 20], [944, 330, 18]] as const)
-  disc(x, y, r, [110, 190, 122], 0.8);
+// ---- Framed fish picture, top left ----
+box(78, 84, 308, 272, WOOD_D);
+box(94, 100, 292, 256, [214, 240, 244]);
+ell(178, 178, 62, 34, [246, 150, 80]);
+poly([[232, 178], [278, 140], [278, 216]], [246, 150, 80]);
+disc(146, 168, 7, INK);
+arc(128, 190, 16, 12, 5, 0.2, 2.4, [206, 110, 54]);
+for (const [bx, by, br] of [[120, 130, 8], [150, 116, 6], [252, 124, 7]] as const)
+  ring(bx, by, br, br, 3, [140, 200, 214], 0.9);
+
+// ---- Wall clock, top right ----
+disc(836, 176, 92, WOOD_D);
+disc(836, 176, 78, CREAM);
+for (let k = 0; k < 12; k++) {
+  const t = (k / 12) * Math.PI * 2;
+  disc(836 + Math.sin(t) * 64, 176 - Math.cos(t) * 64, k % 3 === 0 ? 6 : 3.5, GREY_D);
+}
+stroke(836, 176, 836, 124, 9, INK);
+stroke(836, 176, 884, 196, 7, INK);
+disc(836, 176, 9, RED);
+
+// ---- Shelf with potted plant ----
+box(742, 392, 982, 410, WOOD_D);
+poly([[818, 392], [902, 392], [888, 322], [832, 322]], [196, 96, 64]);
+box(826, 308, 894, 330, [216, 116, 76]);
+for (const [lx, ly, lr] of [[838, 286, 30], [884, 282, 34], [860, 248, 36],
+                            [822, 252, 24], [900, 246, 24]] as const)
+  disc(lx, ly, lr, [74, 158, 92]);
+disc(858, 272, 26, [96, 182, 110]);
 
 // ---- Wooden table ----
-for (let y = 700; y < H; y++)
-  rect(0, y, W, y + 1, mix([212, 160, 104], [156, 104, 60], (y - 700) / (H - 700)));
-rect(0, 690, W, 708, [128, 82, 44]);
-rect(0, 708, W, 714, [240, 196, 140], 0.85);
-for (const y of [800, 892, 962]) rect(0, y, W, y + 5, [132, 84, 46], 0.6);
-for (let i = 0; i < 22; i++) {
-  const y = 730 + i * 13, x = (i * 173) % 880;
-  line(x, y, x + 90 + (i % 4) * 26, y + 3, 3, [176, 120, 70], 0.4);
+box(0, 690, W, H, WOOD);
+box(0, 690, W, 706, [204, 146, 94]);
+for (let y = 772; y < H; y += 82) box(0, y, W, y + 5, WOOD_D, 0.55);
+for (const [gx, gy, gl] of [[120, 740, 180], [560, 820, 220], [180, 900, 150],
+                            [700, 950, 200], [60, 980, 240]] as const)
+  stroke(gx, gy, gx + gl, gy + 4, 4, WOOD_D, 0.35);
+
+// Soft shadow under the suspect
+ell(405, 952, 265, 46, [90, 56, 32], 0.35);
+
+// ---- Coffee puddle (the crime scene) ----
+ell(768, 892, 205, 58, COFFEE);
+ell(700, 876, 120, 38, COFFEE_L, 0.55);
+ell(838, 904, 96, 30, COFFEE_L, 0.4);
+stroke(640, 880, 760, 868, 7, WHITE, 0.35);
+stroke(800, 910, 900, 902, 6, WHITE, 0.3);
+for (const [dx, dy, dr] of [[566, 858, 13], [596, 918, 10], [952, 856, 12],
+                            [978, 916, 9], [700, 952, 11], [872, 956, 8]] as const)
+  ell(dx, dy, dr, dr * 0.55, COFFEE, 0.9);
+
+// ---- Curled tail with stripes, tucked left of the puddle ----
+arc(548, 884, 86, 58, 46, -0.5, 3.4, GREY);
+arc(548, 884, 86, 58, 46, 0.6, 1.0, GREY_D);
+arc(548, 884, 86, 58, 46, 1.8, 2.2, GREY_D);
+arc(548, 884, 86, 58, 46, 2.9, 3.25, GREY_D);
+
+// ---- Body ----
+ell(400, 742, 212, 222, GREY);
+ell(400, 786, 128, 162, CREAM);
+// Body side stripes
+for (const sy of [700, 756, 812]) {
+  stroke(206, sy, 258, sy + 16, 13, GREY_D, 0.8);
+  stroke(594, sy, 542, sy + 16, 13, GREY_D, 0.8);
+}
+// Feet
+ell(282, 938, 86, 40, GREY);
+ell(522, 938, 86, 40, GREY);
+for (const fx of [250, 282, 314, 490, 522, 554])
+  stroke(fx, 916, fx, 940, 6, GREY_D, 0.7);
+// Coffee stain on the right foot — Exhibit A
+ell(548, 930, 42, 22, COFFEE, 0.75);
+ell(522, 918, 20, 12, COFFEE, 0.6);
+
+// ---- Head ----
+poly([[268, 356], [300, 176], [392, 286]], GREY);
+poly([[532, 356], [500, 176], [408, 286]], GREY);
+poly([[292, 330], [312, 220], [366, 292]], PINK);
+poly([[508, 330], [488, 220], [434, 292]], PINK);
+disc(400, 436, 188, GREY);
+// Forehead tabby stripes
+for (const [sx, sy, ex] of [[352, 272, 344], [400, 262, 400], [448, 272, 456]] as const)
+  stroke(sx, sy, ex, sy + 52, 13, GREY_D, 0.85);
+// Cheek stripes
+stroke(238, 452, 300, 466, 11, GREY_D, 0.75);
+stroke(244, 500, 302, 502, 11, GREY_D, 0.75);
+stroke(562, 452, 500, 466, 11, GREY_D, 0.75);
+stroke(556, 500, 498, 502, 11, GREY_D, 0.75);
+// Muzzle
+ell(400, 516, 112, 72, CREAM);
+// Huge innocent eyes, gazing up and away from the evidence
+for (const ex of [326, 474]) {
+  ell(ex, 436, 46, 58, WHITE);
+  ell(ex - 10, 420, 34, 44, GREEN);
+  ell(ex - 13, 414, 17, 27, INK);
+  disc(ex - 22, 398, 10, WHITE);
+  disc(ex + 2, 432, 5, WHITE, 0.9);
+}
+// Raised worried brows
+arc(326, 372, 44, 26, 8, 3.5, 5.9, GREY_D);
+arc(474, 372, 44, 26, 8, 3.5, 5.9, GREY_D);
+// Nose and tiny "who, me?" mouth
+poly([[382, 500], [418, 500], [400, 522]], PINK);
+arc(382, 524, 20, 14, 6, 0.3, 2.6, INK);
+arc(418, 524, 20, 14, 6, 0.5, 2.9, INK);
+// Blush
+ell(268, 512, 34, 18, PINK, 0.55);
+ell(532, 512, 34, 18, PINK, 0.55);
+// Whiskers
+for (const [x0, y0, x1, y1] of [[300, 500, 176, 478], [300, 524, 182, 530],
+                                [300, 546, 196, 576], [500, 500, 624, 478],
+                                [500, 524, 618, 530], [500, 546, 604, 576]] as const)
+  stroke(x0, y0, x1, y1, 5, WHITE, 0.85);
+
+// ---- Raised surrender paws with pink toe beans ----
+stroke(258, 656, 196, 512, 74, GREY);
+stroke(542, 656, 612, 512, 74, GREY);
+for (const [pxx, pyy] of [[188, 472], [620, 472]] as const) {
+  disc(pxx, pyy, 58, GREY);
+  disc(pxx, pyy, 50, CREAM);
+  ell(pxx, pyy + 14, 24, 18, PINK);
+  for (const [tx, ty] of [[-34, -22], [-12, -34], [12, -34], [34, -22]] as const)
+    ell(pxx + tx, pyy + ty, 10, 13, PINK);
+}
+// Tremble arcs beside the paws
+arc(188, 472, 84, 84, 7, 2.6, 3.7, GREY_D, 0.7);
+arc(188, 472, 104, 104, 7, 2.7, 3.6, GREY_D, 0.45);
+arc(620, 472, 84, 84, 7, 5.7, 6.8, GREY_D, 0.7);
+arc(620, 472, 104, 104, 7, 5.8, 6.7, GREY_D, 0.45);
+
+// ---- Halo of innocence ----
+ring(400, 196, 118, 30, 17, GOLD);
+ring(400, 196, 118, 30, 6, [255, 226, 140]);
+sparkle(268, 168, 20, GOLD);
+sparkle(536, 158, 24, GOLD);
+sparkle(486, 226, 14, GOLD);
+
+// ---- Nervous sweat drops ----
+for (const [sx, sy] of [[196, 330], [606, 318]] as const) {
+  poly([[sx, sy - 34], [sx + 17, sy + 8], [sx - 17, sy + 8]], [140, 206, 236]);
+  disc(sx, sy + 8, 17, [140, 206, 236]);
+  disc(sx - 6, sy + 2, 5, WHITE, 0.9);
 }
 
-// Contact shadows.
-ellipse(372, 956, 262, 46, [70, 44, 22], 0.32);
-ellipse(796, 912, 228, 40, [70, 44, 22], 0.34);
+// ---- The tipped red mug ----
+poly([[742, 700], [906, 724], [906, 824], [742, 838]], RED);
+poly([[742, 700], [906, 724], [906, 752], [742, 732]], RED_D, 0.55);
+ell(742, 769, 40, 70, RED_D);
+ell(742, 769, 30, 58, COFFEE);
+ell(736, 748, 16, 30, COFFEE_L, 0.7);
+// Handle, now uselessly on top
+arc(848, 700, 52, 34, 17, 3.2, 6.1, RED);
+arc(848, 700, 52, 34, 6, 3.4, 5.9, RED_D, 0.6);
+// White paw badge on the mug
+disc(836, 782, 34, WHITE, 0.95);
+pawPrint(836, 786, 0.85, RED, 1);
+// Last dribble escaping the rim into the puddle
+stroke(724, 812, 712, 862, 10, COFFEE, 0.9);
+disc(712, 868, 9, COFFEE);
 
-// ---- The coffee puddle: big, glossy, undeniable ----
-ellipse(726, 888, 246, 58, COFFEE_D);
-ellipse(726, 884, 232, 52, COFFEE);
-ellipse(668, 872, 150, 32, COFFEE_L, 0.5);
-ellipse(806, 896, 96, 24, COFFEE_D, 0.55);
-ellipse(540, 908, 62, 18, COFFEE);       // creeping tendril toward the cat
-ellipse(478, 922, 34, 12, COFFEE, 0.9);
-for (const [x, y, r] of [[612, 830, 13], [668, 812, 9], [884, 838, 11], [940, 874, 8], [580, 866, 7]] as const)
-  disc(x, y, r, COFFEE);                  // splash droplets
-ellipse(726, 880, 120, 22, WHITE, 0.16);  // glossy sheen
+// ---- Wet paw prints walking away from the scene ----
+pawPrint(612, 936, 1.0, COFFEE, 0.75);
+pawPrint(520, 972, 0.95, COFFEE, 0.55);
+pawPrint(424, 994, 0.9, COFFEE, 0.38);
 
-// Wet paw prints walking away from the puddle toward the suspect.
-function pawPrint(x: number, y: number, s: number, a: number): void {
-  ellipse(x, y, 17 * s, 13 * s, COFFEE_D, a);
-  for (const dx of [-18, -6, 6, 18]) disc(x + dx * s, y - 17 * s, 6.5 * s, COFFEE_D, a);
+// A few sparkles of pure innocence
+sparkle(140, 640, 16, GOLD);
+sparkle(668, 300, 15, GOLD);
+sparkle(920, 540, 17, GOLD);
+
+// Steam wisps still rising off the fresh spill
+function wisp(cx: number, baseY: number, h: number, phase: number): void {
+  for (let t = 0; t <= 1; t += 0.02) {
+    const x = cx + Math.sin(t * 7 + phase) * 16 * (0.4 + t);
+    disc(x, baseY - t * h, 5 - t * 2, WHITE, 0.26 * (1 - t * 0.6));
+  }
 }
-pawPrint(640, 936, 1, 0.9);
-pawPrint(566, 968, 0.95, 0.75);
-pawPrint(700, 972, 0.9, 0.6);
-
-// ---- Tail curled around the base, striped, tip flicking ----
-for (let t = 0; t <= 1; t += 0.01) {
-  const x = 150 + t * 420, y = 940 - Math.sin(t * Math.PI) * 26;
-  disc(x, y, 34, INK);
-}
-for (let t = 0; t <= 1; t += 0.01) {
-  const x = 150 + t * 420, y = 940 - Math.sin(t * Math.PI) * 26;
-  disc(x, y, 27, GREY);
-}
-for (let i = 0; i < 6; i++) {
-  const t = 0.12 + i * 0.15;
-  const x = 150 + t * 420, y = 940 - Math.sin(t * Math.PI) * 26;
-  line(x, y - 24, x + 8, y + 24, 11, GREY_D, 0.85);
-}
-disc(574, 922, 28, CREAM); // cream tail tip
-
-// ---- Body: sitting upright, cream belly, tabby stripes ----
-const CX = 372;
-ellipse(CX, 738, 216, 238, INK);
-ellipse(CX, 738, 206, 228, GREY);
-ellipse(CX - 118, 706, 74, 168, GREY_L, 0.55);
-ellipse(CX + 128, 724, 66, 164, GREY_D, 0.4);
-ellipse(CX, 780, 118, 158, CREAM); // belly
-for (const [x, y] of [[CX - 168, 640], [CX - 182, 716], [CX + 168, 640], [CX + 182, 716]] as const)
-  line(x, y, x + (x < CX ? 44 : -44), y + 16, 13, GREY_D, 0.8);
-// Haunches and front feet planted on the table.
-ellipse(CX - 168, 896, 86, 62, INK);
-ellipse(CX + 168, 896, 86, 62, INK);
-ellipse(CX - 168, 892, 76, 53, GREY);
-ellipse(CX + 168, 892, 76, 53, GREY);
-ellipse(CX - 84, 946, 62, 30, INK);
-ellipse(CX + 84, 946, 62, 30, INK);
-ellipse(CX - 84, 942, 54, 24, CREAM);
-ellipse(CX + 84, 942, 54, 24, CREAM);
-for (const s of [-1, 1]) for (const dx of [-18, 0, 18])
-  line(CX + s * 84 + dx, 928, CX + s * 84 + dx, 950, 5, INK, 0.55);
-// One front foot has coffee on it. Coincidence, surely.
-ellipse(CX + 96, 950, 30, 13, COFFEE, 0.75);
-
-// ---- Both front paws UP in surrender ----
-for (const s of [-1, 1]) {
-  line(CX + s * 150, 668, CX + s * 252, 492, 78, INK);
-  line(CX + s * 150, 668, CX + s * 252, 492, 64, GREY);
-  line(CX + s * 196, 580, CX + s * 232, 516, 12, GREY_D, 0.8); // arm stripe
-  ellipse(CX + s * 262, 462, 52, 60, INK);
-  ellipse(CX + s * 262, 458, 44, 52, CREAM);
-  // Pink toe beans facing the jury.
-  ellipse(CX + s * 262, 478, 20, 16, PINK);
-  for (const dx of [-26, -9, 9, 26]) disc(CX + s * 262 + dx, 436 - Math.abs(dx) * 0.35, 9, PINK);
+wisp(664, 850, 110, 0.8);
+wisp(884, 856, 126, 2.6);
+// Scattered coffee beans on the table
+for (const [bx, by, rot] of [[120, 856, 0.4], [168, 884, 1.2], [652, 792, 0.9],
+                             [958, 782, 0.2], [96, 946, 1.6]] as const) {
+  ell(bx, by, 15, 10, COFFEE);
+  stroke(bx - Math.cos(rot) * 11, by - Math.sin(rot) * 7,
+         bx + Math.cos(rot) * 11, by + Math.sin(rot) * 7, 4, COFFEE_L, 0.9);
 }
 
-// ---- Ears: tall, pink inners, one slightly folded in shame ----
-poly([[CX - 158, 330], [CX - 196, 138], [CX - 52, 228]], INK);
-poly([[CX - 146, 318], [CX - 182, 160], [CX - 66, 234]], GREY);
-poly([[CX - 132, 292], [CX - 154, 196], [CX - 88, 242]], PINK);
-poly([[CX + 158, 330], [CX + 206, 196], [CX + 52, 228]], INK); // folded tip
-poly([[CX + 146, 318], [CX + 192, 212], [CX + 66, 234]], GREY);
-poly([[CX + 132, 292], [CX + 162, 232], [CX + 88, 242]], PINK);
-
-// ---- Head: big grey tabby, cream muzzle ----
-ellipse(CX, 398, 192, 172, INK);
-ellipse(CX, 398, 183, 163, GREY);
-ellipse(CX - 76, 336, 84, 80, GREY_L, 0.5);
-ellipse(CX + 122, 412, 58, 104, GREY_D, 0.35);
-// Forehead tabby "M" stripes.
-for (const dx of [-58, -20, 20, 58])
-  line(CX + dx, 252, CX + dx * 0.82, 308, 12, GREY_D, 0.85);
-for (const s of [-1, 1]) {
-  line(CX + s * 150, 380, CX + s * 104, 392, 11, GREY_D, 0.8); // cheek stripes
-  line(CX + s * 146, 424, CX + s * 106, 428, 11, GREY_D, 0.8);
-}
-ellipse(CX - 104, 472, 76, 66, CREAM);
-ellipse(CX + 104, 472, 76, 66, CREAM);
-ellipse(CX, 492, 104, 68, CREAM);
-
-// Halo of innocence, floating, slightly tilted.
-ring(CX + 6, 196, 96, 24, 15, [196, 148, 40], 0.9);
-ring(CX + 6, 192, 96, 24, 11, GOLD);
-ring(CX + 6, 188, 96, 24, 5, [255, 236, 160], 0.95);
-for (const [x, y, r] of [[CX - 128, 168, 13], [CX + 140, 156, 11], [CX + 96, 226, 9]] as const) {
-  poly([[x, y - r], [x + r * 0.28, y - r * 0.28], [x + r, y], [x + r * 0.28, y + r * 0.28],
-    [x, y + r], [x - r * 0.28, y + r * 0.28], [x - r, y], [x - r * 0.28, y - r * 0.28]], GOLD, 0.95);
-}
-
-// Huge innocent eyes gazing up and AWAY from the mug (to the left).
-for (const s of [-1, 1]) {
-  const ex = CX + s * 80, ey = 398;
-  ellipse(ex, ey, 42, 50, INK);
-  ellipse(ex, ey, 36, 44, WHITE);
-  ellipse(ex - 13, ey - 14, 24, 30, [72, 150, 96]); // green iris, up-left
-  ellipse(ex - 14, ey - 15, 12, 19, [22, 30, 24]);
-  disc(ex - 22, ey - 28, 9, WHITE);
-  disc(ex - 4, ey - 2, 4.5, WHITE, 0.95);
-  // Raised innocent brows.
-  line(ex - 36, ey - 62, ex + 34, ey - 70, 9, GREY_D, 0.9);
-}
-// Blush: caught, but adorable.
-ellipse(CX - 128, 462, 38, 22, PINK, 0.5);
-ellipse(CX + 128, 462, 38, 22, PINK, 0.5);
-
-// Pink nose, tiny "who, me?" mouth.
-poly([[CX - 20, 478], [CX + 20, 478], [CX, 500]], [232, 110, 128]);
-line(CX, 500, CX, 512, 6, INK);
-ring(CX - 16, 518, 16, 11, 6, INK);   // w-shaped cat mouth
-ring(CX + 16, 518, 16, 11, 6, INK);
-ellipse(CX, 520, 34, 16, CREAM, 0.0);
-// Whiskers, all pointing innocently outward.
-for (const s of [-1, 1]) for (const [dy, tilt] of [[-14, -26], [2, -4], [18, 20]] as const)
-  line(CX + s * 62, 492 + dy, CX + s * 196, 492 + dy + tilt, 5, WHITE, 0.9);
-
-// ---- The victim: red mug on its side, mouth toward the spill ----
-ring(922, 796, 46, 58, 30, INK);          // handle, upper right
-ring(922, 796, 46, 58, 18, RED_D);
-poly([[700, 712], [884, 742], [884, 856], [700, 886]], INK);   // body silhouette
-poly([[712, 724], [872, 752], [872, 844], [712, 874]], RED);
-poly([[712, 724], [872, 752], [872, 782], [712, 756]], RED_L, 0.8); // top sheen
-poly([[712, 842], [872, 818], [872, 844], [712, 874]], RED_D, 0.75); // base shade
-// White paw badge on the mug body — the brand of the accused.
-ellipse(796, 806, 24, 18, CREAM, 0.95);
-for (const dx of [-28, 0, 28]) disc(796 + dx, 778, 10, CREAM, 0.95);
-// Open mouth of the mug: dark ellipse rim facing the puddle.
-ellipse(706, 799, 34, 88, INK);
-ellipse(704, 799, 27, 79, CREAM);
-ellipse(702, 799, 20, 68, COFFEE_D);
-ellipse(700, 772, 11, 34, COFFEE_L, 0.7);
-// Last dribble escaping the rim into the puddle.
-line(688, 856, 664, 884, 13, COFFEE);
-disc(660, 888, 11, COFFEE);
-
-// Nervous sweat drops flying off the suspect — totally calm, obviously.
-for (const [x, y, s] of [[CX - 216, 300, 1], [CX + 222, 286, 1.15], [CX + 196, 356, 0.8]] as const) {
-  poly([[x, y - 26 * s], [x + 15 * s, y + 8 * s], [x - 15 * s, y + 8 * s]], [140, 206, 232]);
-  disc(x, y + 8 * s, 14 * s, [140, 206, 232]);
-  disc(x - 5 * s, y + 3 * s, 4.5 * s, WHITE, 0.9);
-}
-// Wobble arcs beside the surrender paws: the paws are trembling.
-for (const s of [-1, 1]) for (const r of [66, 84])
-  ring(CX + s * 262, 458, r, r, 6, GREY_D, 0.35);
-
-// ---- PNG encoder (CRC32 table + zlib deflate, filter 0, 8-bit RGB) ----
+// ---- PNG encoder (CRC32 + zlib, 8-bit RGB, filter 0) ----
 const crcTable = new Int32Array(256);
 for (let n = 0; n < 256; n++) {
   let c = n;
   for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
   crcTable[n] = c;
 }
-function crc32(data: Uint8Array): number {
+function crc32(buf: Buffer): number {
   let c = 0xffffffff;
-  for (let i = 0; i < data.length; i++) c = crcTable[(c ^ data[i]) & 0xff] ^ (c >>> 8);
+  for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 }
-function chunk(type: string, data: Uint8Array): Uint8Array {
-  const out = new Uint8Array(12 + data.length);
-  const dv = new DataView(out.buffer);
-  dv.setUint32(0, data.length);
-  for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
-  out.set(data, 8);
-  dv.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)));
-  return out;
+function chunk(type: string, data: Buffer): Buffer {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length);
+  const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([len, body, crc]);
 }
-const raw = new Uint8Array(H * (1 + W * 3));
-for (let y = 0; y < H; y++) raw.set(buf.subarray(y * W * 3, (y + 1) * W * 3), y * (1 + W * 3) + 1);
-const ihdr = new Uint8Array(13);
-const idv = new DataView(ihdr.buffer);
-idv.setUint32(0, W); idv.setUint32(4, H);
-ihdr[8] = 8; ihdr[9] = 2; // 8-bit truecolour RGB, no interlace
+const raw = Buffer.alloc(H * (1 + W * 3));
+for (let y = 0; y < H; y++) {
+  raw[y * (1 + W * 3)] = 0;
+  raw.set(img.subarray(y * W * 3, (y + 1) * W * 3), y * (1 + W * 3) + 1);
+}
+const ihdr = Buffer.alloc(13);
+ihdr.writeUInt32BE(W, 0);
+ihdr.writeUInt32BE(H, 4);
+ihdr[8] = 8; // bit depth
+ihdr[9] = 2; // truecolor RGB
 const png = Buffer.concat([
   Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
   chunk('IHDR', ihdr),
   chunk('IDAT', zlib.deflateSync(raw, { level: 9 })),
-  chunk('IEND', new Uint8Array(0)),
+  chunk('IEND', Buffer.alloc(0)),
 ]);
-const outDir = process.env.MAKEFUN_OUTPUT_DIR || '/output';
+const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 fs.mkdirSync(outDir, { recursive: true });
 const outPath = path.join(outDir, 'entry.png');
 fs.writeFileSync(outPath, png);
-console.log(`wrote ${outPath} (${png.length} bytes, ${W}x${H})`);
+console.log(`wrote ${outPath} ${W}x${H} ${png.length} bytes`);
